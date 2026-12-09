@@ -3311,7 +3311,7 @@ export function AskLukaOverlay({ open, onOpenChange, onClose: onCloseProp }: Ask
                                                     <DropdownMenuItem
                                                       key={o.v}
                                                       onSelect={() => setLtEntryMode(o.v)}
-                                                      className={cn("flex items-start gap-3 px-2.5 py-2 rounded-[8px] cursor-pointer", active && "bg-primary/[0.06]")}
+                                                      className={cn("flex items-start gap-3 px-2.5 py-2 rounded-[8px] cursor-pointer text-foreground hover:bg-primary/[0.08] hover:text-foreground hover:scale-100 focus:bg-primary/[0.08] focus:text-foreground data-[highlighted]:bg-primary/[0.08]", active && "bg-primary/[0.06]")}
                                                     >
                                                       <div className={cn("mt-0.5 w-8 h-8 shrink-0 rounded-[8px] flex items-center justify-center", active ? "bg-primary text-white" : "bg-primary/10 text-primary")}>
                                                         <Icon className="w-4 h-4" />
