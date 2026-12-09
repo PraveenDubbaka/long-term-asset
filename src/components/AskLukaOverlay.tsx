@@ -3280,19 +3280,52 @@ export function AskLukaOverlay({ open, onOpenChange, onClose: onCloseProp }: Ask
                                           {/* Step 1: choose how to start (dropdown) */}
                                           <div className="flex items-center gap-3 flex-wrap">
                                             <label htmlFor="lt-entry-mode" className="text-base font-medium text-foreground">How would you like to start?</label>
-                                            <div className="relative">
-                                              <select
-                                                id="lt-entry-mode"
-                                                value={ltEntryMode ?? ""}
-                                                onChange={e => setLtEntryMode(e.target.value as "upload" | "manual")}
-                                                className="h-9 pl-3 pr-9 min-w-[320px] text-base border border-border rounded-[8px] bg-background text-foreground appearance-none cursor-pointer hover:border-primary/50 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 transition-colors"
-                                              >
-                                                <option value="" disabled>Select an option</option>
-                                                <option value="upload">Upload a debt schedule or loan agreements</option>
-                                                <option value="manual">Enter loan information manually</option>
-                                              </select>
-                                              <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                                            </div>
+                                            <DropdownMenu>
+                                              <DropdownMenuTrigger asChild>
+                                                <button
+                                                  id="lt-entry-mode"
+                                                  type="button"
+                                                  className={cn(
+                                                    "group inline-flex items-center justify-between gap-3 h-9 pl-3 pr-2.5 min-w-[320px] text-base border border-border rounded-[8px] bg-background hover:border-primary/50 focus:outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/15 data-[state=open]:border-primary data-[state=open]:ring-2 data-[state=open]:ring-primary/15 transition-colors",
+                                                    ltEntryMode ? "text-foreground" : "text-muted-foreground"
+                                                  )}
+                                                >
+                                                  <span className="inline-flex items-center gap-2">
+                                                    {ltEntryMode === "upload" && <Upload className="w-4 h-4 text-primary" />}
+                                                    {ltEntryMode === "manual" && <Pencil className="w-4 h-4 text-primary" />}
+                                                    {ltEntryMode === "upload" ? "Upload a debt schedule or loan agreements"
+                                                      : ltEntryMode === "manual" ? "Enter loan information manually"
+                                                      : "Select an option"}
+                                                  </span>
+                                                  <ChevronDown className="w-4 h-4 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
+                                                </button>
+                                              </DropdownMenuTrigger>
+                                              <DropdownMenuContent align="start" sideOffset={6} className="z-[200] w-[var(--radix-dropdown-menu-trigger-width)] min-w-[360px] p-1.5">
+                                                {([
+                                                  { v: "upload" as const, icon: Upload, title: "Upload a debt schedule or loan agreements", desc: "Prior-year schedule, agreements or registers (PDF, XLSX). Luka extracts the loans." },
+                                                  { v: "manual" as const, icon: Pencil, title: "Enter loan information manually", desc: "Start from an empty table and add each loan yourself." },
+                                                ]).map(o => {
+                                                  const Icon = o.icon;
+                                                  const active = ltEntryMode === o.v;
+                                                  return (
+                                                    <DropdownMenuItem
+                                                      key={o.v}
+                                                      onSelect={() => setLtEntryMode(o.v)}
+                                                      className={cn("flex items-start gap-3 px-2.5 py-2 rounded-[8px] cursor-pointer", active && "bg-primary/[0.06]")}
+                                                    >
+                                                      <div className={cn("mt-0.5 w-8 h-8 shrink-0 rounded-[8px] flex items-center justify-center", active ? "bg-primary text-white" : "bg-primary/10 text-primary")}>
+                                                        <Icon className="w-4 h-4" />
+                                                      </div>
+                                                      <div className="flex-1 min-w-0">
+                                                        <p className="text-base font-medium text-foreground">{o.title}</p>
+                                                        <p className="text-sm text-muted-foreground mt-0.5 whitespace-normal">{o.desc}</p>
+                                                      </div>
+                                                      {active && <Check className="w-4 h-4 text-primary mt-1 shrink-0" />}
+                                                    </DropdownMenuItem>
+                                                  );
+                                                })}
+                                              </DropdownMenuContent>
+                                            </DropdownMenu>
                                           </div>
 
                                           {/* Upload path: drop zone only; table appears once extraction starts */}
@@ -3539,7 +3572,7 @@ export function AskLukaOverlay({ open, onOpenChange, onClose: onCloseProp }: Ask
                                             {!ltPriorAllValid && (
                                               <span className="text-sm text-muted-foreground">
                                                 {nonBlankRows.length === 0
-                                                  ? "Upload a document or add a loan to continue"
+                                                  ? (ltEntryMode === "upload" ? "Upload a document to continue" : "Add a loan to continue")
                                                   : <>Fill in all required fields <span className="font-semibold">*</span> to continue</>}
                                               </span>
                                             )}
