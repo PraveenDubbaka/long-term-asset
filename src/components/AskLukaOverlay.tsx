@@ -1331,7 +1331,9 @@ export function AskLukaOverlay({ open, onOpenChange, onClose: onCloseProp }: Ask
   const [ltProcessedFileIds,setLtProcessedFileIds]= useState<Set<string>>(new Set());
   const [ltPriorFiles,      setLtPriorFiles]     = useState<{ id: string; name: string; extracting: boolean }[]>([]);
   const [ltPriorExtracting, setLtPriorExtracting]= useState(false);
-  const [ltPriorRows,       setLtPriorRows]      = useState<LtDebtReviewRow[]>(() => [{ ...EMPTY_LT_ROW(), openingBalance: "0.00" }]);
+  const [ltPriorRows,       setLtPriorRows]      = useState<LtDebtReviewRow[]>([]);
+  // Flow 1 (Dec 1 review): user picks upload vs manual first; table starts in a true empty state
+  const [ltEntryMode,       setLtEntryMode]      = useState<"upload" | "manual" | null>(null);
   const [ltPriorDocYearEnd, setLtPriorDocYearEnd]= useState<string>("");
   const [ltDeleteFileConfirm, setLtDeleteFileConfirm] = useState<{ fileId: string; fileName: string; rowCount: number } | null>(null);
   const ltDeletedFileIds = useRef<Set<string>>(new Set());
@@ -1900,6 +1902,7 @@ export function AskLukaOverlay({ open, onOpenChange, onClose: onCloseProp }: Ask
     setLoanAmortData(null); setLoanAmortStep("idle");
     setAmortPhase("idle"); setAmortWizStep(1); setAmortSource("upload"); setAmortUploadFile(null); setAmortUploadErr(null); setAmortExtracting(false); setAmortExtract(null); setAmortPickedLoan(null); setAmortLoanChoice(null); setAmortFormInit(EMPTY_LOAN); setAmortFormMeta(undefined); setAmortFileUrl(null); setAmortPreviewOpen(false);
     setLtDebtPhase("idle");
+    setLtPriorRows([]); setLtPriorFiles([]); setLtEntryMode(null); ltDeletedFileIds.current = new Set();
     setLtDebtUploadFiles([]); setLtDebtGenerated(false); setLtDebtSrcLabel(null);
     setInvSchedPhase("idle"); setInvSchedGenerated(false); setInvSchedSrcLabel(null); setInvReviewRows([]); setInvMissingMonthsPrompt(null); setInvEngagementConnected(false); setInvSelectedEngId(null); setInvEngSearch(""); setInvTBChecking(false); setInvTBFound(null); setInvBrokerError(null); setInvSourceConnected(null); setInvTBAnalyzing(false); setInvTBAnalysisStep(0); setInvTBAnalysis(null); setInvContinuityOk(false); setInvExtracting(false); setInvOcrProgress(null); setInvTableSort(null); setInvColumnFilters({}); setInvOpenFilterCol(null); setInvFilterDropdownPos(null); setInvFilterSearch(""); setInvSearchTerm(""); setInvPage(0); setInvSubmittedTxns([]); setInvOpeningBalMode(null); setInvFirstYearAnswer(null); setInvPriorScheduleFile(null); setInvParsedPriorLots(null); setInvSelectedBankAccount(null); setInvValuationMethod(null); setInvRecordingLevel(null); setInvAssessmentDone(false); setInvActiveStatement(null); setParsedTBYears([]); setParsedTBAnalysis(null);
     setFollowUpTurns([]);
@@ -3229,10 +3232,17 @@ export function AskLukaOverlay({ open, onOpenChange, onClose: onCloseProp }: Ask
                                         inp.click();
                                       };
                                       const addEmptyRow = () => setLtPriorRows(prev => [...prev, { ...EMPTY_LT_ROW(), openingBalance: "0.00" }]);
-                                      const deleteRow = (id: string) => setLtPriorRows(prev => {
-                                        const next = prev.filter(r => r.id !== id);
-                                        return next.length === 0 ? [{ ...EMPTY_LT_ROW(), openingBalance: "0.00" }] : next;
+                                      // Insert a blank row directly below the given row
+                                      const addRowBelow = (id: string) => setLtPriorRows(prev => {
+                                        const i = prev.findIndex(r => r.id === id);
+                                        const next = [...prev];
+                                        next.splice(i + 1, 0, { ...EMPTY_LT_ROW(), openingBalance: "0.00" });
+                                        return next;
                                       });
+                                      // Deleting the last row returns to the empty state (no placeholder row)
+                                      const deleteRow = (id: string) => setLtPriorRows(prev => prev.filter(r => r.id !== id));
+                                      const anyExtracting = ltPriorFiles.some(f => f.extracting);
+                                      const showTable = ltEntryMode === "manual" || ltPriorFiles.length > 0 || ltPriorRows.length > 0;
                                       const handleDeleteFileBadge = (fileId: string) => {
                                         const rowsOfFile = ltPriorRows.filter(r => r.sourceFileId === fileId);
                                         if (rowsOfFile.length === 0) {
@@ -3247,10 +3257,7 @@ export function AskLukaOverlay({ open, onOpenChange, onClose: onCloseProp }: Ask
                                         const { fileId } = ltDeleteFileConfirm;
                                         ltDeletedFileIds.current.add(fileId);
                                         setLtPriorFiles(prev => prev.filter(f => f.id !== fileId));
-                                        setLtPriorRows(prev => {
-                                          const next = prev.filter(r => r.sourceFileId !== fileId);
-                                          return next.length === 0 ? [{ ...EMPTY_LT_ROW(), openingBalance: "0.00" }] : next;
-                                        });
+                                        setLtPriorRows(prev => prev.filter(r => r.sourceFileId !== fileId));
                                         setLtDeleteFileConfirm(null);
                                       };
                                       const nonBlankRows = ltPriorRows.filter(r =>
@@ -3267,8 +3274,29 @@ export function AskLukaOverlay({ open, onOpenChange, onClose: onCloseProp }: Ask
                                         <>
                                         <div className="space-y-3">
                                           <p className="text-base text-foreground leading-relaxed">
-                                            Upload your prior-year long-term debt schedule so Luka can pre-fill opening balances.
+                                            Do you have a prior-year long-term debt schedule or loan agreements you want to upload? If not, you can enter all the loan information manually.
                                           </p>
+
+                                          {/* Step 1: choose how to start (dropdown) */}
+                                          <div className="flex items-center gap-3 flex-wrap">
+                                            <label htmlFor="lt-entry-mode" className="text-base font-medium text-foreground">How would you like to start?</label>
+                                            <div className="relative">
+                                              <select
+                                                id="lt-entry-mode"
+                                                value={ltEntryMode ?? ""}
+                                                onChange={e => setLtEntryMode(e.target.value as "upload" | "manual")}
+                                                className="h-9 pl-3 pr-9 min-w-[320px] text-base border border-border rounded-[8px] bg-background text-foreground appearance-none cursor-pointer hover:border-primary/50 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 transition-colors"
+                                              >
+                                                <option value="" disabled>Select an option</option>
+                                                <option value="upload">Upload a debt schedule or loan agreements</option>
+                                                <option value="manual">Enter loan information manually</option>
+                                              </select>
+                                              <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                                            </div>
+                                          </div>
+
+                                          {/* Upload path: drop zone only; table appears once extraction starts */}
+                                          {ltEntryMode === "upload" && (
                                           <div
                                             className="flex flex-col items-center gap-2.5 p-5 rounded-[10px] border border-dashed border-primary/25 bg-primary/[0.03] cursor-pointer hover:bg-primary/[0.07] hover:border-primary/45 transition-all group text-center"
                                             onClick={triggerUpload}
@@ -3286,9 +3314,12 @@ export function AskLukaOverlay({ open, onOpenChange, onClose: onCloseProp }: Ask
                                               <p className="text-base text-muted-foreground mt-0.5">PDF · XLSX — opening balances auto-extracted</p>
                                             </div>
                                           </div>
+                                          )}
 
-                                          {/* Badges + Add row bar */}
-                                          <div className="flex items-center gap-2 flex-wrap min-h-[28px]">
+                                          {showTable && (<>
+                                          {/* Uploaded file badges */}
+                                          {ltPriorFiles.length > 0 && (
+                                          <div className="flex items-center gap-2 flex-wrap">
                                             {ltPriorFiles.map(f => (
                                               <div key={f.id} className="inline-flex items-center gap-1.5 pl-2.5 pr-1 py-1 rounded-[8px] border border-border bg-background text-base">
                                                 <span className="font-medium text-foreground max-w-[160px] truncate">{f.name}</span>
@@ -3305,20 +3336,13 @@ export function AskLukaOverlay({ open, onOpenChange, onClose: onCloseProp }: Ask
                                                 )}
                                               </div>
                                             ))}
-                                            <div className="ml-auto">
-                                              <button
-                                                onClick={addEmptyRow}
-                                                className="inline-flex items-center gap-1.5 h-7 px-3 text-base font-medium rounded-[8px] border border-border bg-background text-foreground hover:bg-muted/60 transition-colors"
-                                              >
-                                                <Plus className="w-3.5 h-3.5" />
-                                                Add row
-                                              </button>
-                                            </div>
                                           </div>
+                                          )}
 
-                                          {/* Table — always shown */}
-                                          <div className="rounded-[8px] border border-border overflow-x-auto">
-                                            <table className="text-base" style={{ minWidth: "2600px" }}>
+                                          {/* Table */}
+                                          <div className="rounded-[8px] border border-border overflow-hidden">
+                                          <div className="overflow-x-auto">
+                                            <table className="text-base" style={{ minWidth: "2640px" }}>
                                               <thead>
                                                 <tr className="bg-muted/30 border-b border-border">
                                                   {[
@@ -3346,7 +3370,6 @@ export function AskLukaOverlay({ open, onOpenChange, onClose: onCloseProp }: Ask
                                                     { label: "IO Period (Mo.)", right: true },
                                                     { label: "Balloon Amt", right: true },
                                                     { label: "Closing Balance", right: true },
-                                                    { label: "", right: false },
                                                   ].map(h => {
                                                     const parts = h.label.split("*");
                                                     return (
@@ -3355,6 +3378,7 @@ export function AskLukaOverlay({ open, onOpenChange, onClose: onCloseProp }: Ask
                                                       </th>
                                                     );
                                                   })}
+                                                  <th className="sticky right-0 z-10 w-[72px] px-2.5 py-1.5 bg-muted text-[11px] font-semibold text-muted-foreground uppercase tracking-wide text-center border-l border-border shadow-[-6px_0_8px_-6px_rgba(0,0,0,0.12)]">Actions</th>
                                                 </tr>
                                               </thead>
                                               <tbody>
@@ -3452,16 +3476,21 @@ export function AskLukaOverlay({ open, onOpenChange, onClose: onCloseProp }: Ask
                                                       {inp("ioPeriod", true, "w-14", "0")}
                                                       {inp("balloonAmt", true, "w-24", "0")}
                                                       {inp("currentBalance", true, "w-24", "0")}
-                                                      <td className="px-1.5 py-1 align-top">
-                                                        <button onClick={() => deleteRow(r.id)} className="text-muted-foreground hover:text-red-500 transition-colors p-0.5 rounded">
-                                                          <Trash2 className="w-3.5 h-3.5" />
-                                                        </button>
+                                                      <td className="sticky right-0 z-10 w-[72px] px-2 py-1 align-top bg-background border-l border-border shadow-[-6px_0_8px_-6px_rgba(0,0,0,0.12)]">
+                                                        <div className="flex items-center justify-center gap-1 h-6">
+                                                          <button onClick={() => addRowBelow(r.id)} aria-label="Add row below" title="Add row below" className="text-muted-foreground hover:text-primary transition-colors p-0.5 rounded">
+                                                            <Plus className="w-3.5 h-3.5" />
+                                                          </button>
+                                                          <button onClick={() => deleteRow(r.id)} aria-label="Delete row" title="Delete row" className="text-muted-foreground hover:text-red-500 transition-colors p-0.5 rounded">
+                                                            <Trash2 className="w-3.5 h-3.5" />
+                                                          </button>
+                                                        </div>
                                                       </td>
                                                     </tr>
                                                   );
                                                 })}
                                               </tbody>
-                                              <tfoot>
+                                              {ltPriorRows.length > 0 && <tfoot>
                                                 {(() => {
                                                   const parse = (v: string) => parseFloat(v.replace(/[,$\s]/g, "")) || 0;
                                                   const fmt = (n: number) => n === 0 ? "—" : n.toLocaleString("en-CA", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -3474,16 +3503,39 @@ export function AskLukaOverlay({ open, onOpenChange, onClose: onCloseProp }: Ask
                                                       <td className="px-2.5 py-1.5 text-base text-right">{fmt(sum("openingBalance"))}</td>
                                                       <td colSpan={8} />
                                                       <td className="px-2.5 py-1.5 text-base text-right">{fmt(sum("currentBalance"))}</td>
-                                                      <td />
+                                                      <td className="sticky right-0 z-10 bg-muted border-l border-border" />
                                                     </tr>
                                                   );
                                                 })()}
-                                              </tfoot>
+                                              </tfoot>}
                                             </table>
                                           </div>
+                                          {/* Empty state: zero rows (first entry, cancelled add, or everything deleted) */}
+                                          {ltPriorRows.length === 0 && (
+                                            <div className="flex flex-col items-center justify-center gap-2 px-6 py-10 text-center border-t border-border">
+                                              {anyExtracting ? (
+                                                <>
+                                                  <Loader2 className="w-5 h-5 text-primary animate-spin" />
+                                                  <p className="text-base text-muted-foreground">Extracting loans from your documents…</p>
+                                                </>
+                                              ) : (
+                                                <>
+                                                  <div className="w-10 h-10 rounded-full bg-muted/50 flex items-center justify-center">
+                                                    <FileText className="w-5 h-5 text-muted-foreground" />
+                                                  </div>
+                                                  <p className="text-base font-medium text-foreground">There are no loans added so far.</p>
+                                                  <button onClick={addEmptyRow} className="text-base font-medium text-primary hover:underline">
+                                                    Click here to add the first loan agreement
+                                                  </button>
+                                                </>
+                                              )}
+                                            </div>
+                                          )}
+                                          </div>
+                                          </>)}
 
-                                          {/* Generate Schedule */}
-                                          <div className="flex items-center justify-end gap-3 pt-1">
+                                          {/* Generate Schedule (hidden until a starting option is chosen) */}
+                                          <div className={cn("flex items-center justify-end gap-3 pt-1", !showTable && "hidden")}>
                                             {!ltPriorAllValid && (
                                               <span className="text-sm text-muted-foreground">
                                                 {nonBlankRows.length === 0
