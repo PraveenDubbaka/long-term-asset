@@ -29,6 +29,7 @@ import { LoanAmortizationPrompt } from "@/components/luka/LoanAmortizationPrompt
 import { LoanAmortizationResponse, yearEndMonthFrom } from "@/components/luka/LoanAmortizationResponse";
 import type { LoanAmortData, LoanAmortFormHandle } from "@/components/luka/LoanAmortizationPrompt";
 import { mockExtract, EMPTY_LOAN, type ExtractionResult, type FieldMetaMap } from "@/components/luka/loanAmortExtraction";
+import { LoanAmortizationInlineForm, type AmortFile } from "@/components/luka/LoanAmortizationInlineForm";
 import { LongTermAssetResponse, LukaNoteSidePanel } from "@/components/luka/LongTermAssetResponse";
 import { InvestmentScheduleResponse } from "@/components/luka/InvestmentScheduleResponse";
 import { priorYearLots as mockPriorYearLots } from "@/lib/luka/mockData";
@@ -1301,6 +1302,8 @@ export function AskLukaOverlay({ open, onOpenChange, onClose: onCloseProp }: Ask
   const [richResponseType, setRichResponseType] = useState<"gross-margin" | "loan-amortization" | "lt-debt" | "investment" | null>(null);
   const [loanAmortData,   setLoanAmortData]     = useState<LoanAmortData | null>(null);
   const [loanAmortStep,   setLoanAmortStep]     = useState<"idle" | "thinking" | "done">("idle");
+  // Loan Amortization (prod inline form). Each run = one form + its schedule; Rerun appends a pre-filled run.
+  const [amortRuns, setAmortRuns] = useState<{ id: string; initial: LoanAmortData; file: AmortFile | null; submitted: LoanAmortData | null; status: "form" | "thinking" | "done" }[]>([]);
   const [revealStep, setRevealStep] = useState(-1);
   // ── Agentic loan amort wizard ──
   const [amortPhase,      setAmortPhase]        = useState<"idle"|"intro"|"wizard"|"closed">("idle");
@@ -1900,6 +1903,7 @@ export function AskLukaOverlay({ open, onOpenChange, onClose: onCloseProp }: Ask
     setAiResponse(null); setDisplayedResponse(""); setIsStreaming(false);
     setRichResponseType(null); setRevealStep(-1);
     setLoanAmortData(null); setLoanAmortStep("idle");
+    setAmortRuns([]);
     setAmortPhase("idle"); setAmortWizStep(1); setAmortSource("upload"); setAmortUploadFile(null); setAmortUploadErr(null); setAmortExtracting(false); setAmortExtract(null); setAmortPickedLoan(null); setAmortLoanChoice(null); setAmortFormInit(EMPTY_LOAN); setAmortFormMeta(undefined); setAmortFileUrl(null); setAmortPreviewOpen(false);
     setLtDebtPhase("idle");
     setLtPriorRows([]); setLtPriorFiles([]); setLtEntryMode(null); ltDeletedFileIds.current = new Set();
@@ -1923,8 +1927,7 @@ export function AskLukaOverlay({ open, onOpenChange, onClose: onCloseProp }: Ask
         setTimeout(() => setInvSchedPhase("engagement-check"), 2200);
       } else if (isLoanAmort) {
         setRichResponseType("loan-amortization"); setAiResponse("__rich__");
-        setAmortPhase("intro");
-        setTimeout(() => setAmortPhase(p => (p === "intro" ? "wizard" : p)), 700);
+        setAmortRuns([{ id: `amort-${Date.now()}`, initial: EMPTY_LOAN, file: null, submitted: null, status: "form" }]);
       } else if (isGrossMargin) {
         setRichResponseType("gross-margin"); setAiResponse("__rich__");
         let s = 0;
@@ -1942,6 +1945,49 @@ export function AskLukaOverlay({ open, onOpenChange, onClose: onCloseProp }: Ask
       }
     }, 2500);
   }, []);
+
+  // ── Loan Amortization (inline prod form) ──
+  const submitAmortRun = useCallback((runId: string, data: LoanAmortData, file: AmortFile | null) => {
+    setAmortRuns(prev => prev.map(r => r.id === runId ? { ...r, submitted: data, file, status: "thinking" } : r));
+    setTimeout(() => setAmortRuns(prev => prev.map(r => r.id === runId ? { ...r, status: "done" } : r)), 2200);
+  }, []);
+  // Rerun: no direct edits on a submitted form; open a new one pre-filled with what was used
+  const rerunAmort = useCallback((runId: string) => {
+    const newId = `amort-${Date.now()}`;
+    setAmortRuns(prev => {
+      const src = prev.find(r => r.id === runId);
+      if (!src?.submitted) return prev;
+      return [...prev, { id: newId, initial: src.submitted, file: src.file, submitted: null, status: "form" }];
+    });
+    setTimeout(() => document.getElementById(newId)?.scrollIntoView({ behavior: "smooth", block: "start" }), 120);
+  }, []);
+  const previewAmortFile = useCallback((f: AmortFile) => {
+    setAmortFileMime(f.mime); setAmortUploadFile(f.name);
+    setAmortFileUrl(prevUrl => {
+      setAmortPreviewOpen(open => !(open && prevUrl === f.url));
+      return f.url;
+    });
+  }, []);
+
+  // Luka's prod message + the inline form for one run (locked once submitted)
+  const renderAmortForm = (run: { id: string; initial: LoanAmortData; file: AmortFile | null; status: "form" | "thinking" | "done" }) => (
+    <div className="space-y-3 py-0.5">
+      <p className="text-base text-foreground leading-relaxed">
+        Please upload a valid loan agreement or update the fields below to generate your Loan Amortization Schedule.
+        {selectedEngagementCtx && " To reconcile with the general ledger, select the appropriate account from the Trial Balance."}
+      </p>
+      <LoanAmortizationInlineForm
+        initial={run.initial}
+        initialFile={run.file}
+        locked={run.status !== "form"}
+        tbAccounts={selectedEngagementCtx ? MOCK_TB_ACCOUNTS : undefined}
+        samples={AMORT_SAMPLE_FILES}
+        previewUrl={amortPreviewOpen ? amortFileUrl : null}
+        onPreview={previewAmortFile}
+        onSubmit={(data, file) => submitAmortRun(run.id, data, file)}
+      />
+    </div>
+  );
 
   const handleLoanAmortSubmit = useCallback((data: LoanAmortData) => {
     setAmortPhase("closed");
@@ -5854,16 +5900,7 @@ export function AskLukaOverlay({ open, onOpenChange, onClose: onCloseProp }: Ask
                                 })()}
                               </div>
                             ) : richResponseType === "loan-amortization" ? (
-                              <div className="space-y-2 py-0.5">
-                                <p className="text-base text-foreground leading-relaxed">
-                                  Let's set up the loan. Upload the loan agreement and I'll fill in the terms for you to review, or enter them yourself.
-                                </p>
-                                {amortPhase === "closed" && !loanAmortData && (
-                                  <button onClick={() => setAmortPhase("wizard")} className="text-base text-primary hover:underline">
-                                    Continue loan setup
-                                  </button>
-                                )}
-                              </div>
+                              amortRuns[0] ? renderAmortForm(amortRuns[0]) : null
                             ) : richResponseType === "gross-margin" ? (
                               <><GrossMarginResponse revealStep={revealStep} />{revealStep >= 5 && <LukaResponseActions />}</>
                             ) : (
@@ -5879,59 +5916,42 @@ export function AskLukaOverlay({ open, onOpenChange, onClose: onCloseProp }: Ask
                         </div>
                       )}
 
-                      {/* ── Turn 2: user confirmation + Long-term Asset workpaper view ── */}
-                      {loanAmortStep !== "idle" && loanAmortData && (
-                        <>
-                          {/* User bubble — form summary, with the uploaded document attached above it */}
-                          <div className="flex flex-col items-end gap-2">
-                            {loanAmortData.uploadedFile && (
-                              <div className="inline-flex items-center gap-3 max-w-[80%] rounded-[12px] border border-border bg-background pl-2 pr-2 py-2">
-                                <span className="w-9 h-9 rounded-full bg-muted flex items-center justify-center shrink-0">
-                                  <FileText className="h-4 w-4 text-foreground" />
-                                </span>
-                                <span className="text-base text-foreground truncate" title={loanAmortData.uploadedFile}>{loanAmortData.uploadedFile}</span>
-                                {amortFileUrl && (
-                                  <button onClick={() => setAmortPreviewOpen(o => !o)} aria-label="Preview document"
-                                    className={cn("p-1.5 rounded-[6px] border transition-colors shrink-0",
-                                      amortPreviewOpen ? "border-primary/40 bg-primary/10 text-primary" : "border-border text-foreground hover:bg-muted")}>
-                                    <Eye className="h-4 w-4" />
-                                  </button>
+                      {/* ── Loan Amortization: schedules and rerun forms ── */}
+                      {richResponseType === "loan-amortization" && amortRuns.map((run, i) => (
+                        <React.Fragment key={run.id}>
+                          {i > 0 && (
+                            <div id={run.id} className="flex items-start gap-4 min-w-0 max-w-full scroll-mt-4">
+                              <div className="shrink-0 mt-0.5 w-8 h-8 flex items-center justify-center">
+                                <img src={lukaIdle} alt="Luka" className="w-8 h-8 object-contain" />
+                              </div>
+                              <div className="flex-1 pt-1 min-w-0">{renderAmortForm(run)}</div>
+                            </div>
+                          )}
+                          {run.submitted && run.status !== "form" && (
+                            <div className="flex items-start gap-4 min-w-0 max-w-full">
+                              <div className="shrink-0 mt-0.5 w-8 h-8 flex items-center justify-center">
+                                <img src={run.status === "thinking" ? lukaResponding : lukaIdle} alt="Luka" className={run.status === "thinking" ? "w-11 h-11 object-contain -m-1.5" : "w-8 h-8 object-contain"} />
+                              </div>
+                              <div className="flex-1 pt-1 min-h-[28px] min-w-0">
+                                {run.status === "thinking" ? (
+                                  <div className="flex items-center gap-2 mt-1">
+                                    <span className="text-[14px] font-semibold italic" style={{ color: "hsl(222 30% 22%)", fontFamily: "'DM Sans', system-ui, sans-serif" }}>Building amortization schedule</span>
+                                    <span className="flex items-center gap-1">
+                                      {[0,1,2].map(k => <motion.span key={k} className="w-1.5 h-1.5 rounded-full" style={{ background: "hsl(265 75% 60%)" }} animate={{ opacity: [0.3, 1, 0.3] }} transition={{ duration: 1.5, repeat: Infinity, ease: "easeInOut", delay: k * 0.25 }} />)}
+                                    </span>
+                                  </div>
+                                ) : (
+                                  <LoanAmortizationResponse
+                                    data={run.submitted}
+                                    yearEndMonth={yearEndMonthFrom(selectedEngagementCtx?.yearEnd)}
+                                    onRerun={i === amortRuns.length - 1 ? () => rerunAmort(run.id) : undefined}
+                                  />
                                 )}
                               </div>
-                            )}
-                            <div className="max-w-[80%] px-4 py-3 rounded-[12px] bg-primary text-primary-foreground text-base leading-relaxed">
-                              {loanAmortData.uploadedFile
-                                ? <>Generate the amortization schedule for <strong>{loanAmortData.loanName || "this loan"}</strong> from <strong>{loanAmortData.uploadedFile}</strong></>
-                                : <>Generate the amortization schedule
-                                  {loanAmortData.principalAmount && <> for <strong>${loanAmortData.principalAmount}</strong></>}
-                                  {loanAmortData.annualInterestRate && ` at ${loanAmortData.annualInterestRate}% ${loanAmortData.interestRateType}`}
-                                  {loanAmortData.loanTenure && `, ${loanAmortData.loanTenure} months`}
-                                  {loanAmortData.paymentType && ` — ${loanAmortData.paymentType}`}
-                                </>
-                              }
                             </div>
-                          </div>
-
-                          {/* Luka response */}
-                          <div className="flex items-start gap-4 min-w-0 max-w-full">
-                            <div className="shrink-0 mt-0.5 w-8 h-8 flex items-center justify-center">
-                              <img src={loanAmortStep === "thinking" ? lukaResponding : lukaIdle} alt="Luka" className={loanAmortStep === "thinking" ? "w-11 h-11 object-contain -m-1.5" : "w-8 h-8 object-contain transition-transform duration-200 hover:scale-110"} />
-                            </div>
-                            <div className="flex-1 pt-1 min-h-[28px] min-w-0">
-                              {loanAmortStep === "thinking" ? (
-                                <div className="flex items-center gap-2 mt-1">
-                                  <span className="text-[14px] font-semibold italic" style={{ color: "hsl(222 30% 22%)", fontFamily: "'DM Sans', system-ui, sans-serif" }}>Building amortization schedule</span>
-                                  <span className="flex items-center gap-1">
-                                    {[0,1,2].map(i => <motion.span key={i} className="w-1.5 h-1.5 rounded-full" style={{ background: "hsl(265 75% 60%)" }} animate={{ opacity: [0.3, 1, 0.3] }} transition={{ duration: 1.5, repeat: Infinity, ease: "easeInOut", delay: i * 0.25 }} />)}
-                                  </span>
-                                </div>
-                              ) : (
-                                <LoanAmortizationResponse key={JSON.stringify(loanAmortData)} data={loanAmortData} yearEndMonth={yearEndMonthFrom(selectedEngagementCtx?.yearEnd)} onEdit={() => reopenAmortForm(loanAmortData)} />
-                              )}
-                            </div>
-                          </div>
-                        </>
-                      )}
+                          )}
+                        </React.Fragment>
+                      ))}
 
                       {/* ── Turn 2: LT Debt workpaper generated ── */}
                       {ltDebtGenerated && ltDebtSrcLabel && (

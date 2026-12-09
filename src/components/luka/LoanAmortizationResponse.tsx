@@ -33,9 +33,9 @@ const Title = ({ children, action }: { children: React.ReactNode; action?: React
   </div>
 );
 
-interface Props { data: LoanAmortData; yearEndMonth?: number; onEdit?: () => void }
+interface Props { data: LoanAmortData; yearEndMonth?: number; onEdit?: () => void; onRerun?: () => void }
 
-export function LoanAmortizationResponse({ data, yearEndMonth = 12, onEdit }: Props) {
+export function LoanAmortizationResponse({ data, yearEndMonth = 12, onEdit, onRerun }: Props) {
   const input = useMemo(() => toEngineInput(data), [data]);
   const { rows } = useMemo(() => buildAmortization(input), [input]);
   const summary = useMemo(() => fiscalSummary(rows, input, yearEndMonth), [rows, input, yearEndMonth]);
@@ -163,7 +163,7 @@ export function LoanAmortizationResponse({ data, yearEndMonth = 12, onEdit }: Pr
         </div>
       </div>
 
-      <LukaResponseActions />
+      <LukaResponseActions onRerun={onRerun} />
     </div>
   );
 }

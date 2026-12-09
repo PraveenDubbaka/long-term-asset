@@ -1,4 +1,4 @@
-import { forwardRef, useImperativeHandle, useMemo, useState } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useState } from "react";
 import { ChevronDown, AlertCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { FREQ, type Frequency } from "@/lib/loanAmortEngine";
@@ -65,17 +65,19 @@ interface Props {
   meta?: FieldMetaMap;           // present when values came from a document
   tbAccounts?: TBOption[];       // present when an engagement is selected (prod shows the TB selects then)
   onSubmit: (data: LoanAmortData) => void;
+  onChange?: (data: LoanAmortData) => void;   // lets the inline form enable Clear All / Submit
 }
 
 /** Lets the wizard footer own the Clear All / Submit buttons (bottom right, like Next). */
 export interface LoanAmortFormHandle { submit: () => void; clear: () => void }
 
-export const LoanAmortizationPrompt = forwardRef<LoanAmortFormHandle, Props>(function LoanAmortizationPrompt({ initial, meta, tbAccounts, onSubmit }, ref) {
+export const LoanAmortizationPrompt = forwardRef<LoanAmortFormHandle, Props>(function LoanAmortizationPrompt({ initial, meta, tbAccounts, onSubmit, onChange }, ref) {
   const [form, setForm] = useState<LoanAmortData>(initial);
   const [edited, setEdited] = useState<Set<Key>>(new Set());
   const [touched, setTouched] = useState<Set<Key>>(new Set());
   const [attempted, setAttempted] = useState(false);
 
+  useEffect(() => { onChange?.(form); }, [form]); // eslint-disable-line react-hooks/exhaustive-deps
   const { errors } = useMemo(() => validateLoan(form), [form]);
   const blocking = Object.keys(errors).length > 0;
 

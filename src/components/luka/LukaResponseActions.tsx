@@ -5,6 +5,7 @@ import { toast } from 'react-hot-toast';
 
 interface LukaResponseActionsProps {
   className?: string;
+  onRerun?: () => void;
 }
 
 /* Expandable action button – expands smoothly, stays expanded until sibling is hovered or click outside */
@@ -147,7 +148,7 @@ function DownloadButton({
   );
 }
 
-export function LukaResponseActions({ className }: LukaResponseActionsProps) {
+export function LukaResponseActions({ className, onRerun }: LukaResponseActionsProps) {
   const [activeId, setActiveId] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -192,7 +193,7 @@ export function LukaResponseActions({ className }: LukaResponseActionsProps) {
         label="Rerun"
         expanded={activeId === "rerun"}
         onHover={hover("rerun")}
-        onClick={() => toast("Rerunning...")}
+        onClick={onRerun ?? (() => toast("Rerunning..."))}
       />
     </div>
   );
